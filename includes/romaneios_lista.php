@@ -3,7 +3,7 @@
  * Romaneios — consulta e componentes compartilhados por php/romaneios.php e php/romaneio-conf.php.
  *
  * Parâmetros GET aceitos (ambas as páginas):
- *   busca, tipo (Entrada|Saída), status (Pendente|Atrasado|Concluído|Aguardando|Vencendo),
+ *   busca, tipo (Entrada|Saída|Documentos), status (Pendente|Atrasado|Concluído|Aguardando|Vencendo),
  *   setor (somente nível ≥ 2), data_inicio, data_fim, page, export=csv, id (abre o romaneio)
  */
 if (basename($_SERVER['SCRIPT_FILENAME'] ?? '') === basename(__FILE__)) { http_response_code(403); exit; }
@@ -13,7 +13,7 @@ function rom_filters()
 {
     return [
         'busca'       => trim((string) ($_GET['busca'] ?? '')),
-        'tipo'        => in_array($_GET['tipo'] ?? '', ['Entrada', 'Saída'], true) ? $_GET['tipo'] : '',
+        'tipo'        => in_array($_GET['tipo'] ?? '', ['Entrada', 'Saída', 'Documentos'], true) ? $_GET['tipo'] : '',
         'status'      => in_array($_GET['status'] ?? '', ['Pendente', 'Atrasado', 'Concluído', 'Aguardando', 'Vencendo'], true) ? $_GET['status'] : '',
         'setor'       => (user_level() >= NIVEL_ARQUIVO && ctype_digit((string) ($_GET['setor'] ?? ''))) ? $_GET['setor'] : '',
         'data_inicio' => valid_date($_GET['data_inicio'] ?? '') ? $_GET['data_inicio'] : '',
@@ -34,7 +34,11 @@ function rom_query(array $f)
         $where .= ' AND r.setor_id = :setor_id';
         $params[':setor_id'] = $f['setor'];
     }
-    if ($f['tipo'] !== '') {
+    if ($f['tipo'] === 'Documentos') {
+        $where .= " AND r.tipo = 'Entrada' AND r.categoria = 'documento'";
+    } elseif ($f['tipo'] === 'Entrada') {
+        $where .= " AND r.tipo = 'Entrada' AND (r.categoria IS NULL OR r.categoria <> 'documento')";
+    } elseif ($f['tipo'] !== '') {
         $where .= ' AND r.tipo = :tipo';
         $params[':tipo'] = $f['tipo'];
     }
@@ -68,7 +72,7 @@ function rom_query(array $f)
         $having = ' HAVING (r.id LIKE :busca OR usuario_nome LIKE :busca OR r.conteudo LIKE :busca OR caixas_numeros LIKE :busca)';
         $params[':busca'] = '%' . $f['busca'] . '%';
     }
-    $sql = "SELECT r.id, r.tipo, r.data_saida, r.data_retorno, r.status, r.conteudo, r.aprovado, r.setor_id, r.usuario_id,
+    $sql = "SELECT r.id, r.tipo, r.categoria, r.data_saida, r.data_retorno, r.status, r.conteudo, r.aprovado, r.setor_id, r.usuario_id,
                    u.nome AS usuario_nome, s.nome AS setor_nome,
                    GROUP_CONCAT(CASE WHEN c.id IS NULL THEN NULL WHEN c.numero IS NULL OR c.numero IN ('-', '') THEN 'S/N' ELSE c.numero END ORDER BY CAST(c.numero AS UNSIGNED) SEPARATOR ', ') AS caixas_numeros,
                    COUNT(c.id) AS total_caixas
@@ -77,7 +81,7 @@ function rom_query(array $f)
             LEFT JOIN setores s ON r.setor_id = s.id
             LEFT JOIN romaneio_caixas rc ON r.id = rc.romaneio_id
             LEFT JOIN caixas c ON rc.caixa_id = c.id"
-        . $where . ' GROUP BY r.id, r.tipo, r.data_saida, r.data_retorno, r.status, r.conteudo, r.aprovado, r.setor_id, r.usuario_id, u.nome, s.nome' . $having;
+        . $where . ' GROUP BY r.id, r.tipo, r.categoria, r.data_saida, r.data_retorno, r.status, r.conteudo, r.aprovado, r.setor_id, r.usuario_id, u.nome, s.nome' . $having;
     return [$sql, $params];
 }
 
@@ -161,7 +165,8 @@ function rom_descricao(array $r)
         return $html . '</ul>' . $descHtml;
     }
     if ($desc !== '') {
-        return '<span class="rom-desc-only">' . e(mb_strimwidth(preg_replace('/\s+/', ' ', $desc), 0, 160, '…')) . '</span>';
+        $mot = $dados['motivo'] !== '' ? '<span class="cell-sub rom-desc">Motivo: ' . e(mb_strimwidth(preg_replace('/\s+/', ' ', $dados['motivo']), 0, 100, '…')) . '</span>' : '';
+        return '<span class="rom-desc-only">' . e(mb_strimwidth(preg_replace('/\s+/', ' ', $desc), 0, 160, '…')) . '</span>' . $mot;
     }
     return '—';
 }
@@ -183,10 +188,10 @@ function rom_csv(array $f)
         } else {
             $itens = '';
         }
-        $rows[] = [fmt_id($r['id']), $r['tipo'], $r['usuario_nome'], $r['setor_nome'], $dados['descricao'], $itens,
+        $rows[] = [fmt_id($r['id']), rom_tipo_label($r), $r['usuario_nome'], $r['setor_nome'], $dados['descricao'], $dados['motivo'], $itens,
             fmt_date($r['data_saida'], 'd/m/Y', ''), fmt_date($r['data_retorno'], 'd/m/Y', ''), $s[0]];
     }
-    csv_download('romaneios_' . date('Y-m-d') . '.csv', ['Nº', 'Tipo', 'Usuário', 'Setor', 'Descrição', 'Caixas', 'Data', 'Retorno previsto', 'Situação'], $rows);
+    csv_download('romaneios_' . date('Y-m-d') . '.csv', ['Nº', 'Tipo', 'Usuário', 'Setor', 'Descrição', 'Motivo do envio', 'Caixas', 'Data', 'Retorno previsto', 'Situação'], $rows);
 }
 
 /** Link de filtro rápido preservando os demais filtros. */
@@ -251,28 +256,31 @@ function rom_modais(array $setores, array $caixas, $isConf)
         <div class="modal-header">
             <div>
                 <h2 class="modal-title" id="rom-title">Novo romaneio</h2>
-                <p class="modal-sub">Descreva o que precisa sair do arquivo ou envie novas caixas para entrada.</p>
+                <p class="modal-sub" id="rom-sub">Descreva o que precisa sair do arquivo, envie novas caixas ou documentos para o arquivo.</p>
             </div>
             <button class="icon-btn" data-modal-close aria-label="Fechar"><i class="fa-solid fa-xmark"></i></button>
         </div>
         <form id="formRomaneio" class="modal-body" novalidate>
+            <input type="hidden" name="id" value="">
             <div class="form-grid">
                 <div class="field">
                     <label for="r-tipo">Tipo de movimentação<span class="req">*</span></label>
                     <select id="r-tipo" name="tipo" required>
                         <option value="Saída">Saída do arquivo</option>
                         <option value="Entrada">Entrada de novas caixas (requer aprovação)</option>
+                        <option value="Documentos">Documentos/outros (requer aprovação)</option>
                     </select>
+                    <span class="help" id="r-tipo-help" hidden>O tipo não pode ser alterado depois de registrado.</span>
                 </div>
                 <?php if ($nivel >= NIVEL_ARQUIVO): ?>
                 <div class="field">
-                    <label for="r-setor">Setor<?= $isConf ? '<span class="req">*</span>' : '' ?></label>
+                    <label for="r-setor"><span data-setor-label>Setor</span><?= $isConf ? '<span class="req">*</span>' : '' ?></label>
                     <select id="r-setor" name="setor_id" <?= $isConf ? 'required' : '' ?>><?= setor_options($setores, $isConf ? '' : (string) user_setor(), 'Selecione o setor') ?></select>
-                    <span class="help">Setor responsável pelo romaneio.</span>
+                    <span class="help" data-setor-help>Setor responsável pelo romaneio.</span>
                 </div>
                 <?php else: ?>
                 <div class="field">
-                    <label>Setor</label>
+                    <label><span data-setor-label>Setor</span></label>
                     <input type="text" value="<?= e(setor_nome(user_setor()) ?: '—') ?>" readonly>
                 </div>
                 <?php endif; ?>
@@ -292,6 +300,17 @@ function rom_modais(array $setores, array $caixas, $isConf)
                     <span class="help">Descreva o que precisa sair do arquivo. A equipe do Arquivo separa o material.</span>
                 </div>
 
+                <div class="field span-2" data-only="Documentos" hidden>
+                    <label for="r-desc-docs">Descrição<span class="req">*</span></label>
+                    <textarea id="r-desc-docs" name="descricao" rows="4" maxlength="2000" required placeholder="Ex.: 3 pastas de contratos de fornecedores de 2024 e 1 envelope com notas fiscais."></textarea>
+                    <span class="help">Descreva os documentos ou itens que estão sendo enviados ao Arquivo.</span>
+                </div>
+                <div class="field span-2" data-only="Documentos" hidden>
+                    <label for="r-motivo">Motivo do envio<span class="req">*</span></label>
+                    <textarea id="r-motivo" name="motivo" rows="2" maxlength="500" required placeholder="Ex.: Encerramento do exercício de 2024; guarda definitiva."></textarea>
+                </div>
+
+                <div class="alert alert-info span-2" id="r-caixas-aprovadas" hidden><i class="fa-solid fa-circle-info"></i><span>Este romaneio já foi aprovado e as caixas foram criadas. Para alterar o conteúdo delas, use a página Caixas.</span></div>
                 <div class="field span-2" data-only="Entrada" hidden>
                     <label>Novas caixas</label>
                     <div id="newBoxes"></div>
@@ -384,7 +403,7 @@ function rom_table(array $rows, $isConf)
             $s = rom_status($r); ?>
             <tr data-id="<?= (int) $r['id'] ?>" class="<?= e($s[2]) ?>">
                 <td class="col-primary" data-label="Nº"><span class="tag-id"><?= e(fmt_id($r['id'])) ?></span></td>
-                <td data-label="Tipo"><span class="nowrap"><i class="fa-solid <?= $r['tipo'] === 'Saída' ? 'fa-arrow-right-from-bracket' : 'fa-arrow-right-to-bracket' ?> muted"></i> <?= e($r['tipo']) ?></span></td>
+                <td data-label="Tipo"><span class="nowrap"><i class="fa-solid <?= $r['tipo'] === 'Saída' ? 'fa-arrow-right-from-bracket' : (rom_eh_documento($r) ? 'fa-file-lines' : 'fa-arrow-right-to-bracket') ?> muted"></i> <?= e(rom_tipo_label($r)) ?></span></td>
                 <td data-label="Solicitante"><span class="cell-title"><?= e($r['usuario_nome'] ?: '—') ?></span><?php if ($showSetor): ?><span class="cell-sub"><?= e($r['setor_nome'] ?: '—') ?></span><?php endif; ?></td>
                 <td data-label="Itens" class="wrap-text"><?= rom_descricao($r) ?></td>
                 <td data-label="Data" class="nowrap"><?= e(fmt_date($r['data_saida'])) ?></td>
@@ -393,6 +412,9 @@ function rom_table(array $rows, $isConf)
                 <td class="col-actions">
                     <div class="row-actions">
                         <button type="button" class="act" data-rom-view="<?= (int) $r['id'] ?>" title="Ver detalhes" aria-label="Ver detalhes"><i class="fa-regular fa-eye"></i></button>
+                        <?php if (rom_pode_editar($r)): ?>
+                            <button type="button" class="act" data-rom-edit="<?= (int) $r['id'] ?>" title="Editar romaneio" aria-label="Editar romaneio"><i class="fa-regular fa-pen-to-square"></i></button>
+                        <?php endif; ?>
                         <a class="act" href="<?= app_base() ?>includes/romaneio_pdf.php?id=<?= (int) $r['id'] ?>" target="_blank" rel="noopener" title="Imprimir romaneio" aria-label="Imprimir romaneio"><i class="fa-solid fa-print"></i></a>
                         <?php if ($isConf && $canApprove && $r['tipo'] === 'Entrada' && $r['aprovado'] !== 'Sim'): ?>
                             <button type="button" class="act" data-rom-act="aprovar" data-id="<?= (int) $r['id'] ?>" title="Aprovar entrada" aria-label="Aprovar entrada"><i class="fa-solid fa-circle-check"></i></button>

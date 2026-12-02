@@ -86,7 +86,8 @@ if (is_file($logo)) {
     $pdf->Image($logo, 15, 12, 24);
     $y = 40;
 }
-$titulo = $r['tipo'] === 'Saída' ? 'SAÍDA DE DOCUMENTOS DO ARQUIVO GERAL' : 'ENTRADA DE DOCUMENTOS AO ARQUIVO GERAL';
+$ehDoc = rom_eh_documento($r);
+$titulo = $r['tipo'] === 'Saída' ? 'SAÍDA DE DOCUMENTOS DO ARQUIVO GERAL' : ($ehDoc ? 'ENTRADA DE DOCUMENTOS/OUTROS NO ARQUIVO GERAL' : 'ENTRADA DE DOCUMENTOS AO ARQUIVO GERAL');
 $pdf->SetXY(15, $y);
 $pdf->SetFont('Arial', 'B', 14);
 $pdf->SetTextColor(20, 33, 61);
@@ -103,7 +104,7 @@ $pdf->SetTextColor(0);
 
 // Bloco de informações
 $info = [
-    ['Setor', $r['setor_nome'] ?: '-', 'Solicitante', $r['usuario_nome'] ?: '-'],
+    [$ehDoc ? 'Setor de origem' : 'Setor', $r['setor_nome'] ?: '-', 'Solicitante', $r['usuario_nome'] ?: '-'],
     [$r['tipo'] === 'Saída' ? 'Data de saída' : 'Data de entrega', fmt_date($r['data_saida'], 'd/m/Y', '-'),
      $r['tipo'] === 'Saída' ? 'Retorno previsto' : 'Situação',
      $r['tipo'] === 'Saída' ? fmt_date($r['data_retorno'], 'd/m/Y', '-') : ($r['aprovado'] === 'Sim' ? 'Aprovado' : 'Aguardando aprovação')],
@@ -142,9 +143,19 @@ if ($descricao !== '') {
     $pdf->MultiCell(0, 6, pdf_txt($descricao), 1, 'L');
     $pdf->Ln(6);
 }
+if ($dados['motivo'] !== '') {
+    $pdf->SetFont('Arial', 'B', 9);
+    $pdf->SetFillColor(20, 33, 61);
+    $pdf->SetTextColor(255);
+    $pdf->Cell(0, 8, pdf_txt('Motivo do envio'), 1, 1, 'L', true);
+    $pdf->SetTextColor(0);
+    $pdf->SetFont('Arial', '', 10);
+    $pdf->MultiCell(0, 6, pdf_txt($dados['motivo']), 1, 'L');
+    $pdf->Ln(6);
+}
 
 // Tabela de caixas (se não houver caixas e houver descrição, a descrição basta)
-if ($itens || $descricao === ''):
+if ($itens || ($descricao === '' && !$ehDoc)):
 $w = [22, 78, 50, 30];
 $head = ['Caixa nº', 'Descrição do conteúdo', 'Competência', 'Localização'];
 $drawHead = function () use ($pdf, $w, $head) {

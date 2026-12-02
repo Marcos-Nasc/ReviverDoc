@@ -53,7 +53,8 @@ layout_start('Gerenciar romaneios', [
             <select id="f-tipo" name="tipo">
                 <option value="">Todos</option>
                 <option value="Saída" <?= $f['tipo'] === 'Saída' ? 'selected' : '' ?>>Saída</option>
-                <option value="Entrada" <?= $f['tipo'] === 'Entrada' ? 'selected' : '' ?>>Entrada</option>
+                <option value="Entrada" <?= $f['tipo'] === 'Entrada' ? 'selected' : '' ?>>Entrada de caixas</option>
+                <option value="Documentos" <?= $f['tipo'] === 'Documentos' ? 'selected' : '' ?>>Documentos/outros</option>
             </select>
         </div>
         <div class="field">

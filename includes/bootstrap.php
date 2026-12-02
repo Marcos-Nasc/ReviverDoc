@@ -7,7 +7,7 @@ if (defined('RD_BOOTSTRAP')) {
     return;
 }
 define('RD_BOOTSTRAP', true);
-define('RD_VERSION', '2.1.0');
+define('RD_VERSION', '2.2.0');
 
 date_default_timezone_set('America/Sao_Paulo');
 
@@ -825,22 +825,53 @@ function solicitacoes_pausa_html($staff)
 function rom_conteudo_dados($conteudo)
 {
     $conteudo = trim((string) $conteudo);
-    if ($conteudo === '') return ['descricao' => '', 'caixas' => []];
+    if ($conteudo === '') return ['descricao' => '', 'caixas' => [], 'motivo' => ''];
     if ($conteudo[0] === '[' || $conteudo[0] === '{') {
         $j = json_decode($conteudo, true);
         if (is_array($j)) {
             if (!$j || array_keys($j) === range(0, count($j) - 1)) {
-                return ['descricao' => '', 'caixas' => array_values(array_filter($j, 'is_array'))];
+                return ['descricao' => '', 'caixas' => array_values(array_filter($j, 'is_array')), 'motivo' => ''];
             }
             return [
                 'descricao' => trim((string) ($j['descricao'] ?? '')),
                 'caixas'    => array_values(array_filter((array) ($j['caixas'] ?? []), 'is_array')),
+                'motivo'    => trim((string) ($j['motivo'] ?? '')),
             ];
         }
     }
     // Entradas aprovadas na versão antiga gravavam "Caixas criadas: ..." (as caixas já aparecem vinculadas)
-    if (strpos($conteudo, 'Caixas criadas: ') === 0) return ['descricao' => '', 'caixas' => []];
-    return ['descricao' => $conteudo, 'caixas' => []];
+    if (strpos($conteudo, 'Caixas criadas: ') === 0) return ['descricao' => '', 'caixas' => [], 'motivo' => ''];
+    return ['descricao' => $conteudo, 'caixas' => [], 'motivo' => ''];
+}
+
+/** Entrada de documentos/outros (tipo Entrada + categoria 'documento', coluna já existente na tabela). */
+function rom_eh_documento(array $r)
+{
+    return ($r['tipo'] ?? '') === 'Entrada' && ($r['categoria'] ?? '') === 'documento';
+}
+
+/** Nome do tipo para exibição: Saída, Entrada (caixas novas) ou Documentos/outros. */
+function rom_tipo_label(array $r)
+{
+    if (rom_eh_documento($r)) return 'Documentos/outros';
+    return ($r['tipo'] ?? '') === 'Saída' ? 'Saída' : 'Entrada';
+}
+
+/** Romaneio encerrado: saída com devolução registrada ou entrada (caixas/documentos) aprovada. */
+function rom_concluido(array $r)
+{
+    if (($r['tipo'] ?? '') === 'Saída') return ($r['status'] ?? '') === 'Concluído';
+    return ($r['aprovado'] ?? '') === 'Sim';
+}
+
+/**
+ * Quem pode editar: equipe do Arquivo e administradores, sempre;
+ * usuário de setor, só romaneios do próprio setor e enquanto não estiverem concluídos.
+ */
+function rom_pode_editar(array $r)
+{
+    if (user_level() >= NIVEL_ARQUIVO) return true;
+    return (int) ($r['setor_id'] ?? 0) === (int) user_setor() && (int) user_setor() > 0 && !rom_concluido($r);
 }
 
 /** Lista de destinatários a partir de "a@x.com, b@y.com" (vírgula, ponto e vírgula ou espaço). */

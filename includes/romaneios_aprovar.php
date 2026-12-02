@@ -8,12 +8,23 @@ if (!$id) {
 }
 try {
     $pdo->beginTransaction();
-    $st = $pdo->prepare("SELECT conteudo, setor_id, usuario_id FROM romaneios WHERE id = ? AND tipo = 'Entrada' AND (aprovado IS NULL OR aprovado <> 'Sim') FOR UPDATE");
+    $st = $pdo->prepare("SELECT tipo, categoria, conteudo, setor_id, usuario_id FROM romaneios WHERE id = ? AND tipo = 'Entrada' AND (aprovado IS NULL OR aprovado <> 'Sim') FOR UPDATE");
     $st->execute([$id]);
     $r = $st->fetch();
     if (!$r) {
         $pdo->rollBack();
         json_out('error', 'Romaneio de entrada pendente não encontrado ou já processado.', [], 404);
+    }
+    // Documentos/outros: não cria caixas, só registra o recebimento
+    if (rom_eh_documento($r)) {
+        $pdo->prepare("UPDATE romaneios SET aprovado = 'Sim', status = 'Concluído' WHERE id = ?")->execute([$id]);
+        $pdo->commit();
+        notificacoes_marcar_lidas_link('php/romaneio-conf.php?id=' . $id);
+        log_activity('aprovar', 'romaneio', $id, 'Entrada de documentos/outros aprovada');
+        if ((int) $r['usuario_id'] && (int) $r['usuario_id'] !== user_id()) {
+            notify([(int) $r['usuario_id']], 'Seu romaneio de documentos/outros #' . fmt_id($id) . ' foi aprovado.', 'php/romaneios.php?id=' . $id, false);
+        }
+        json_out('ok', 'Entrada de documentos aprovada.');
     }
     $novas = json_decode((string) $r['conteudo'], true);
     if (!is_array($novas) || !$novas) {

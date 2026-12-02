@@ -26,6 +26,10 @@ try {
     $r['caixas_detalhes'] = $detalhes;
     $dados = rom_conteudo_dados($r['conteudo']);
     $r['descricao'] = $dados['descricao'];
+    $r['motivo'] = $dados['motivo'];
+    $r['modo'] = rom_eh_documento($r) ? 'Documentos' : $r['tipo'];
+    $r['tipo_label'] = rom_tipo_label($r);
+    $r['pode_editar'] = rom_pode_editar($r);
     $r['entrada_itens'] = null;
     if ($r['tipo'] === 'Entrada' && $r['aprovado'] !== 'Sim' && $dados['caixas']) {
         $itens = $dados['caixas'];

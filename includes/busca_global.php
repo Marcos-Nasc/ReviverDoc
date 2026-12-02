@@ -68,7 +68,7 @@ try {
     }
     $groups[] = ['label' => 'Solicitações de pesquisa', 'type' => 'solicitacao', 'items' => $items];
 
-    $sql = "SELECT r.id, r.tipo, r.status, r.data_saida, se.nome AS setor FROM romaneios r LEFT JOIN setores se ON se.id = r.setor_id WHERE (r.id = ? OR r.conteudo LIKE ?)";
+    $sql = "SELECT r.id, r.tipo, r.categoria, r.status, r.data_saida, se.nome AS setor FROM romaneios r LEFT JOIN setores se ON se.id = r.setor_id WHERE (r.id = ? OR r.conteudo LIKE ?)";
     $params = [$numId, $like];
     if (!$staff) {
         $sql .= ' AND r.setor_id = ?';
@@ -78,7 +78,7 @@ try {
     $st->execute($params);
     $items = [];
     foreach ($st as $r) {
-        $items[] = ['title' => 'Romaneio #' . fmt_id($r['id']) . ' · ' . $r['tipo'], 'sub' => $r['status'] . ' · ' . ($r['setor'] ?: '—') . ' · ' . fmt_date($r['data_saida']),
+        $items[] = ['title' => 'Romaneio #' . fmt_id($r['id']) . ' · ' . rom_tipo_label($r), 'sub' => $r['status'] . ' · ' . ($r['setor'] ?: '—') . ' · ' . fmt_date($r['data_saida']),
                     'url' => 'php/romaneios.php?id=' . (int) $r['id']];
     }
     $groups[] = ['label' => 'Romaneios', 'type' => 'romaneio', 'items' => $items];

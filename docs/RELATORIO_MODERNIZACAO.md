@@ -199,6 +199,21 @@ nos três perfis, inclusive num servidor sem as extensões zip, mbstring, ctype 
   (`includes/solicitacoes_lib.php`).
 - Banco: sem mudança.
 
+## 5.8 Romaneios: edição e entrada de documentos/outros (02/12/2026)
+- **Edição de romaneios** (saída, entrada de caixas e documentos/outros), pelo ícone de lápis na lista ou pelo
+  botão "Editar" no detalhe. O tipo não muda depois de registrado.
+  - Usuário de setor: edita os romaneios **do próprio setor** enquanto não estão concluídos (saída sem
+    devolução registrada; entrada ainda não aprovada). Depois disso o botão some e o servidor recusa.
+  - Equipe do Arquivo e administradores: editam qualquer romaneio, a qualquer momento.
+  - Entrada de caixas já aprovada: as caixas já foram criadas, então só data e setor são editáveis no
+    romaneio (o conteúdo das caixas é alterado em Caixas).
+- **Novo tipo "Documentos/outros"** no seletor de tipo: descrição, setor de origem e motivo do envio
+  (obrigatórios). Segue o fluxo da entrada: aguarda aprovação do administrador ("Aprovar recebimento"), que
+  conclui o romaneio sem criar caixas. Aparece na lista, filtro de tipo, detalhe, PDF, CSV (coluna "Motivo do
+  envio") e busca global.
+- Banco: sem mudança. Usa a coluna já existente `romaneios.categoria` (`documento`/`caixa`); a descrição e o
+  motivo ficam em `romaneios.conteudo` (JSON `{"descricao", "motivo", "caixas": []}`).
+
 ## 6. Banco de dados
 - Nenhuma tabela/coluna existente foi alterada. Migração opcional cria `logs_atividade` e índices.
 
